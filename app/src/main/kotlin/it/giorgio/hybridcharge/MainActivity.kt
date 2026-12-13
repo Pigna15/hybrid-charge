@@ -9,11 +9,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,19 +66,24 @@ private fun Home() {
     var summary by remember { mutableStateOf<Summary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var schema by remember { mutableStateOf<String?>(null) }
+    var showSchema by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         loading = true
         scope.launch {
             try {
-                summary = withContext(Dispatchers.IO) {
-                    // Copia locale: SQLite non apre direttamente un Uri.
-                    val f = File(ctx.cacheDir, "gadgetbridge.db")
+                // Copia locale: SQLite non apre direttamente un Uri.
+                val f = File(ctx.cacheDir, "gadgetbridge.db")
+                val reader = withContext(Dispatchers.IO) {
                     ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
-                    summarize(GadgetbridgeReader(f).read(), Profile())
+                    GadgetbridgeReader(f)
                 }
+                schema = withContext(Dispatchers.IO) { reader.schema() }
                 error = null
+                summary = withContext(Dispatchers.IO) { summarize(reader.read(), Profile()) }
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {
@@ -91,6 +102,17 @@ private fun Home() {
         }
         error?.let { Text("Errore: $it", color = MaterialTheme.colorScheme.error) }
         summary?.let { s -> Dashboard(s) }
+        schema?.let { sc ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showSchema = !showSchema }) {
+                    Text(if (showSchema) "Nascondi struttura" else "Struttura database")
+                }
+                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(sc)) }) { Text("Copia struttura") }
+            }
+            if (showSchema) SelectionContainer {
+                Text(sc, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

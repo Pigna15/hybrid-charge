@@ -27,6 +27,32 @@ class GadgetbridgeReader(private val dbFile: File, private val tz: TimeZone = Ti
         val notes: List<String>,
     )
 
+    /** Solo struttura: tabelle interessanti, colonne, righe, intervallo date. Nessun dato sanitario. */
+    fun schema(): String = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        val keys = listOf("SAMPLE", "HRV", "STRESS", "SLEEP", "SPO2", "HEART", "PAI", "RESPIR", "TEMPERATURE", "DEVICE")
+        val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }.filter { t -> keys.any { t.uppercase().contains(it) } }
+        buildString {
+            for (t in tables) {
+                val cols = db.rawQuery("PRAGMA table_info(\"$t\")", null).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getString(1)) }
+                }
+                val n = db.rawQuery("SELECT COUNT(*) FROM \"$t\"", null).use { it.moveToFirst(); it.getLong(0) }
+                var range = ""
+                if (n > 0 && cols.any { it.equals("TIMESTAMP", true) }) {
+                    db.rawQuery("SELECT MIN(TIMESTAMP), MAX(TIMESTAMP) FROM \"$t\"", null).use {
+                        it.moveToFirst()
+                        val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                        fun d(v: Long) = f.format(java.util.Date(if (v > 100_000_000_000L) v else v * 1000))
+                        range = " [${d(it.getLong(0))} → ${d(it.getLong(1))}]"
+                    }
+                }
+                append("$t ($n righe)$range\n    ${cols.joinToString()}\n")
+            }
+        }
+    }
+
     fun read(daysBack: Int = 90): Result {
         val notes = mutableListOf<String>()
         SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
