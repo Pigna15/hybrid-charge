@@ -5,57 +5,57 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import it.giorgio.hybridcharge.data.GadgetbridgeReader
 import it.giorgio.hybridcharge.data.Summary
 import it.giorgio.hybridcharge.data.summarize
 import it.giorgio.hybridcharge.engine.Profile
+import it.giorgio.hybridcharge.ui.Dashboard
+import it.giorgio.hybridcharge.ui.HybridTheme
+import it.giorgio.hybridcharge.ui.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { Home() }
-            }
-        }
+        setContent { HybridTheme { Home() } }
     }
 }
 
@@ -63,12 +63,13 @@ class MainActivity : ComponentActivity() {
 private fun Home() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var summary by remember { mutableStateOf<Summary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var schema by remember { mutableStateOf<String?>(null) }
     var showSchema by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -91,82 +92,80 @@ private fun Home() {
             }
         }
     }
+    val load: () -> Unit = { picker.launch(arrayOf("*/*")) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().background(Palette.Bg).safeDrawingPadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Oggi", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (loading) {
+                CircularProgressIndicator(Modifier.padding(4.dp), strokeWidth = 2.dp)
+            } else if (summary != null) {
+                TextButton(onClick = load) { Text("Aggiorna") }
+            }
+        }
+
+        error?.let {
+            Text(
+                "Errore: $it", color = Palette.Bad,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Palette.Bad.copy(alpha = 0.12f)).padding(14.dp),
+            )
+        }
+
+        val s = summary
+        if (s == null) Welcome(loading, load) else Dashboard(s)
+
+        if (s != null || schema != null) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Palette.Card).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Dati usati", fontWeight = FontWeight.SemiBold)
+                s?.notes?.forEach { Text("• $it", color = Palette.Muted, fontSize = 13.sp) }
+                val sc = schema
+                if (sc != null) {
+                    Row {
+                        TextButton(onClick = { showSchema = !showSchema }) {
+                            Text(if (showSchema) "Nascondi struttura" else "Struttura database")
+                        }
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(sc)); copied = true }) {
+                            Text(if (copied) "Copiata ✓" else "Copia struttura")
+                        }
+                    }
+                    if (showSchema) {
+                        SelectionContainer {
+                            Text(sc, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Palette.Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Welcome(loading: Boolean, load: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Palette.Card).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Hybrid Charge", style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !loading) {
-            Text(if (loading) "Calcolo…" else "Carica export di Gadgetbridge")
-        }
-        error?.let { Text("Errore: $it", color = MaterialTheme.colorScheme.error) }
-        summary?.let { s -> Dashboard(s) }
-        schema?.let { sc ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showSchema = !showSchema }) {
-                    Text(if (showSchema) "Nascondi struttura" else "Struttura database")
-                }
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(sc)) }) { Text("Copia struttura") }
-            }
-            if (showSchema) SelectionContainer {
-                Text(sc, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Dashboard(s: Summary) {
-    val now = s.charge.lastOrNull()?.charge?.roundToInt()
-    Metric(
-        "Hybrid Charge", now?.let { "$it / 100" } ?: "–",
-        "Sale nel sonno in base a FC e HRV della notte, scende con veglia, stress da FC e allenamento.",
-    ) { ChargeChart(s) }
-    Metric(
-        "Stato HRV", s.hrv?.let { "${it.hrvMs.roundToInt()} ms · ${it.status}" } ?: "nessun dato HRV",
-        s.hrv?.z?.let { "z = %.2f rispetto alla tua media 60 gg. Media 7 gg confrontata con la banda ±0,75 SD.".format(it) }
-            ?: "Servono almeno 14 notti per la banda normale.",
-    )
-    Metric(
-        "Recupero", if (s.recoveryH <= 0.0) "recuperato" else "%.0f h".format(s.recoveryH),
-        "Fatica residua TRIMP con τ = 16 h rispetto a metà della tua forma (CTL).",
-    )
-    Metric(
-        "Stress da FC oggi", s.stressAvgToday?.let { "${it.roundToInt()} / 100" } ?: "–",
-        "Media dei minuti da sveglio e fermo. Riferimento ${s.hrRef.roundToInt()} bpm, FCmax ${s.hrMax.roundToInt()} bpm.",
-    )
-    Metric(
-        "Carico", s.pmc?.let { "Fatica ${it.atl.roundToInt()} · Forma ${it.ctl.roundToInt()} · TSB ${it.tsb.roundToInt()}" } ?: "–",
-        "TRIMP di Banister, medie esponenziali 7 e 42 giorni. FC riposo ${s.hrRest.roundToInt()} bpm.",
-    )
-    Text("Fonti dati: " + s.notes.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-private fun Metric(title: String, value: String, how: String, extra: @Composable () -> Unit = {}) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(value, style = MaterialTheme.typography.headlineSmall)
-            extra()
-            Text(how, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun ChargeChart(s: Summary) {
-    val pts = s.charge.takeLast(48 * 60)
-    if (pts.size < 2) return
-    val color = Color(0xFFB392F0)
-    Canvas(Modifier.fillMaxWidth().height(120.dp)) {
-        val t0 = pts.first().ts.toFloat()
-        val span = (pts.last().ts - pts.first().ts).toFloat().coerceAtLeast(1f)
-        fun p(i: Int) = Offset(
-            (pts[i].ts - t0) / span * size.width,
-            size.height * (1f - pts[i].charge.toFloat() / 100f),
+        Text("Benvenuto in Hybrid Charge", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Carica il database esportato da Gadgetbridge (file \"Gadgetbridge\", senza estensione). " +
+                "Tutto viene calcolato sul telefono, niente lascia il dispositivo.",
+            color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp,
         )
-        for (i in 1 until pts.size step 5) drawLine(color, p(i - 1), p(i), strokeWidth = 4f)
+        Button(onClick = load, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+            Text(if (loading) "Calcolo in corso…" else "Carica export di Gadgetbridge")
+        }
+        Text(
+            "Gadgetbridge > Impostazioni > Esportazione automatica: scegli una cartella (es. Download) " +
+                "e tocca \"Esegui ora\".",
+            color = Palette.Muted, fontSize = 12.sp, lineHeight = 17.sp,
+        )
     }
 }
